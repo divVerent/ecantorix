@@ -1121,9 +1121,10 @@ for my $trackno(0..@$tracks-1)
 					my $noteendtime = tick2sec($noteendtick);
 					die "Overlapping notes: $lastnoteendtime/$notestarttime/$noteendtime/$channel/$pitch/$lyric/$speech"
 						if $notestarttime < $lastnoteendtime;
-					$sumtime += $noteendtime + $notestarttime;
-					$sumpitch += ($noteendtime + $notestarttime) * $pitch;
-					$sumvelocity += ($noteendtime + $notestarttime) * $velocity;
+					my $notetime = $noteendtime - $notestarttime;
+					$sumtime += $notetime;
+					$sumpitch += $notetime * $pitch;
+					$sumvelocity += $notetime * $velocity;
 					$minpitch = $pitch
 						if $pitch < $minpitch;
 					$maxpitch = $pitch
@@ -1136,8 +1137,16 @@ for my $trackno(0..@$tracks-1)
 				}
 				my $avgpitch = $sumpitch / $sumtime;
 				my $avgvelocity = $sumvelocity / $sumtime;
-				$_->[2] -= $avgpitch
-					for @pitchbend;
+				# sox bends from where the bend before left the pitch: the
+				# first one from the average the syllable is said at, and
+				# each one after from the note before.
+				my $lastpitch = $avgpitch;
+				for(@pitchbend)
+				{
+					my $pitch = $_->[2];
+					$_->[2] -= $lastpitch;
+					$lastpitch = $pitch;
+				}
 				shift @pitchbend
 					while @pitchbend
 						and abs($pitchbend[0][2]) < 0.001;
