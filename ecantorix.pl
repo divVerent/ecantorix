@@ -941,6 +941,36 @@ $out->{header}->($out_self, $totallen, $totaltime, \@tempi)
 my %text_event_types = map { $_ => 1 } qw(lyric text_event);
 my %note_event_types = map { $_ => 1 } qw(note_on note_off);
 
+# abc2midi heads each track with labels, which are text events as its words
+# are: karaoke's information, after an "@"; what the track holds; and lines of
+# the score's header, such as "X:1".
+my $label = qr{^(?:@|(?:note|lyric|notes/lyric|gchord|drum|drone) track$|[A-Z]:)};
+
+# The events of a track that have something to sing, each with its text as it
+# is sung: none of the labels above ahead of the track's first word or note, no
+# comment after a "%", and nothing blank.
+sub sung_events(@)
+{
+	my $heading = 1;
+	my @sung = ();
+	for(@_)
+	{
+		my ($type, $start, $text) = @$_;
+		$heading = 0
+			if $type eq 'note_on';
+		next
+			unless $text_event_types{$type};
+		next
+			if $heading and $type eq 'text_event' and $text =~ $label;
+		$text =~ s/^[\/\\]\s*/\n/;
+		next
+			if $text =~ /^\s*(?:%|$)/;
+		push @sung, [$type, $start, $text];
+		$heading = 0;
+	}
+	return @sung;
+}
+
 my $lyricstrack = undef;
 my $lyricstextcount = 0;
 my $lyricsnotecount = 0;
@@ -949,7 +979,7 @@ for my $trackno(0..@$tracks-1)
 	statusout "Analyzing track $trackno...\n";
 	my $track = $tracks->[$trackno];
 	my @events = abstime $track->events();
-	my $has_lyrics = grep { $text_event_types{$_->[0]} } @events;
+	my $has_lyrics = my @words = sung_events @events;
 	my $has_notes = grep { $note_event_types{$_->[0]} } @events;
 	if ($has_lyrics > $lyricstextcount) {
 		($lyricstrack, $lyricstextcount, $lyricsnotecount) = ($trackno, $has_lyrics, $has_notes);
@@ -964,30 +994,25 @@ for my $trackno(0..@$tracks-1)
 	my $track = $tracks->[$trackno];
 
 	my @events = abstime $track->events();
+	my @words = sung_events @events;
 
 	if (defined $lyricstrack)
 	{
 		statusout "... using lyrics track $trackno...\n";
 		next
 			if $trackno == $lyricstrack;
-		@events = sorttime(
-			@events, abstime $tracks->[$lyricstrack]->events());
+		@words = sorttime(@words, sung_events
+			abstime $tracks->[$lyricstrack]->events());
 	}
 
 	# lyrics = array of [starttick, text, channels]
 	# channels = hash of channel => notes
 	# notes = array of [starttick, ticks, pitch]
 	my @lyrics;
-	for (@events) {
-		next unless $text_event_types{$_->[0]};
+	for (@words) {
 		my $start = $_->[1];
 		my $text = $_->[2];
 		#use Data::Dumper; statuswarn Dumper "$text";
-		$text =~ s/^[\/\\]\s*/\n/;
-		next
-			if $text =~ /^\s*%/;
-		next
-			if $text =~ /^\s*$/;
 		{
 			local $_ = $text;
 			$EDIT_SYLLABLES->();
