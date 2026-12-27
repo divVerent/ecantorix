@@ -13,6 +13,9 @@ ALL = \
 all: $(ALL)
 
 espeak-data:
+# With no directory to copy from, cp below would start at the root.
+	@test -d "$(ESPEAK_DATA)" || { echo "espeak --version names no data" \
+		"directory: give its path as ESPEAK_DATA" >&2; exit 1; }
 	$(RM) -r espeak-data
 	mkdir espeak-data
 	cp -R $(ESPEAK_DATA)/* espeak-data/
